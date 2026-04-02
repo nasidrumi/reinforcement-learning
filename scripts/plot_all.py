@@ -31,11 +31,34 @@ def group_by(runs: list[dict], key_fn) -> dict:
     return dict(groups)
 
 
+def filter_group(group: list[dict]) -> list[dict]:
+    """Keep only runs whose actual step count matches the group maximum.
+
+    This drops short test/debug runs (e.g. seed42 at 10K) from groups where
+    the canonical runs are 1M steps, so they don't truncate the x-axis.
+    """
+    max_steps = max(r["steps"][-1] for r in group)
+    return [r for r in group if r["steps"][-1] == max_steps]
+
+
 def stack_returns(group: list[dict]) -> tuple[np.ndarray, np.ndarray]:
-    """Return (steps, returns_2d) where returns_2d has shape (n_seeds, n_evals)."""
-    steps = np.array(group[0]["steps"])
-    returns = np.array([r["returns"] for r in group])
-    return steps, returns
+    """Return (steps, returns_2d) where returns_2d has shape (n_seeds, n_evals).
+
+    After filtering short runs, interpolate every run onto the grid of the
+    run with the most evaluation points so the full x-range is preserved.
+    """
+    group = filter_group(group)
+    all_steps = [np.array(r["steps"]) for r in group]
+    # Use the densest (longest) step array as the common grid
+    common_steps = all_steps[np.argmax([len(s) for s in all_steps])]
+
+    interp_returns = []
+    for r in group:
+        s = np.array(r["steps"])
+        v = np.array(r["returns"])
+        interp_returns.append(np.interp(common_steps, s, v))
+
+    return common_steps, np.array(interp_returns)
 
 
 def plot_group(groups: dict, title: str, out_path: str,
